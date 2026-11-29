@@ -1,0 +1,16 @@
+/* 共通のクロームは shared/ にある（出どころは shared-ui）。ここはこのゲームの色と外枠。 */
+@import './shared/tokens.css';
+@import './shared/chrome.css';
+
+html,
+body {
+  min-height: 100%;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.app {
+  max-width: 592px;
+  margin: 0 auto;
+}

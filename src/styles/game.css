@@ -1,0 +1,160 @@
+/* プレイ画面: 画面いっぱいの Canvas の上に、ヘッダーとスコアだけを置く */
+.app-game {
+  position: fixed;
+  inset: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  min-height: 0;
+  height: 100dvh;
+  overflow: hidden;
+  touch-action: none;
+}
+.stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  z-index: 0;
+}
+.app-game .header {
+  position: relative;
+  z-index: 2;
+  align-self: center;
+  padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));
+  pointer-events: none; /* ヘッダーの空き地へのタップは盤に通す */
+}
+.app-game .header .icon-btn {
+  pointer-events: auto;
+}
+.app-game .title {
+  transition: color 0.6s;
+}
+.score {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(env(safe-area-inset-top) + 88px);
+  z-index: 1;
+  text-align: center;
+  font-size: clamp(56px, 17vw, 84px);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--title);
+  text-shadow: 0 2px 0 rgb(255 255 255 / 0.55);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.6s;
+}
+.score.pop {
+  animation: score-pop 260ms cubic-bezier(0.34, 1.7, 0.5, 1);
+}
+@keyframes score-pop {
+  from {
+    transform: scale(1.35);
+  }
+}
+.dark .score,
+.dark .title {
+  color: #fff;
+  text-shadow: 0 2px 10px rgb(10 10 50 / 0.5);
+}
+.hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 46%;
+  z-index: 1;
+  margin: 0;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--title);
+  pointer-events: none;
+  animation: hint-bob 1.4s ease-in-out infinite;
+}
+@keyframes hint-bob {
+  50% {
+    transform: translateY(-5px);
+    opacity: 0.7;
+  }
+}
+.pause {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: rgb(246 245 239 / 0.7);
+  backdrop-filter: blur(3px);
+  color: var(--title);
+  font-size: 24px;
+  font-weight: 800;
+}
+.pause p {
+  margin: 0;
+}
+.pause-sub {
+  font-size: 15px;
+  color: var(--muted);
+}
+.result {
+  z-index: 8;
+}
+.message-card {
+  text-align: center;
+  align-items: stretch;
+  gap: 6px;
+}
+.message-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--title);
+}
+.result-num {
+  margin: 0;
+  color: var(--accent);
+  line-height: 1;
+}
+.result-n {
+  font-size: 72px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.result-unit {
+  margin-left: 6px;
+  font-size: 20px;
+  font-weight: 700;
+}
+.result-new {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: #e0663f;
+  animation: score-pop 500ms cubic-bezier(0.34, 1.7, 0.5, 1);
+}
+.result-best,
+.result-stat {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.result-seed {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+  opacity: 0.8;
+}
+.message-buttons {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}

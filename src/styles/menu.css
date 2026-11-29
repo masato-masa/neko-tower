@@ -1,0 +1,52 @@
+/* ホーム */
+.home-screen {
+  text-align: center;
+}
+.home-title {
+  margin: 4px 0 0;
+  font-size: 2rem;
+  letter-spacing: 0.05em;
+}
+.home-hero {
+  display: block;
+  margin: 0 auto 4px;
+  width: min(62vw, 240px);
+  aspect-ratio: 1;
+  filter: drop-shadow(0 4px 10px rgb(115 80 86 / 0.14));
+}
+.home-sub {
+  margin: 6px 0 22px;
+}
+@media (max-height: 600px) {
+  .home-hero {
+    width: min(46vw, 150px);
+  }
+  .home-sub {
+    margin-bottom: 12px;
+  }
+  .home-progress {
+    margin-top: 12px;
+  }
+}
+.seed-row {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--title);
+  text-align: left;
+}
+.seed-input {
+  font: inherit;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--title);
+  background: var(--surface-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hint,
+  .score.pop {
+    animation: none;
+  }
+}
