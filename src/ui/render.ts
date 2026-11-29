@@ -3,7 +3,7 @@
 import { P } from '../core/stack.ts';
 import type { Top } from '../core/stack.ts';
 
-export const VIEW_W = 800; // 画面にちょうど入る世界の幅（動く台の端まで）
+export const VIEW_W = 880; // 画面に入る世界の幅。動く台の端（中心から 250+150=400）の外に 40 の余白を持たせる
 
 // ---------------------------------------------------------------- ねこ
 interface CatLook {
@@ -281,6 +281,7 @@ export class Renderer {
   private cw = 0;
   private ch = 0;
   private camY = 0;
+  private camV = 0;
   private camX = 0;
   private time = 0;
   private spring = { y: 0, v: 0 };
@@ -303,34 +304,46 @@ export class Renderer {
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
     this.cw = Math.max(1, r.width);
     this.ch = Math.max(1, r.height);
-    this.canvas.width = Math.round(this.cw * this.dpr);
-    this.canvas.height = Math.round(this.ch * this.dpr);
+    const w = Math.round(this.cw * this.dpr);
+    const h = Math.round(this.ch * this.dpr);
+    // 同じ寸法なら触らない（代入するだけで内容が消え、GPU 側の確保もやり直しになる）
+    if (this.canvas.width !== w) this.canvas.width = w;
+    if (this.canvas.height !== h) this.canvas.height = h;
   }
 
   /** 世界 → 画面の倍率。広い画面では盤が大きくなりすぎないよう幅を頭打ちにする。 */
   private k(): number {
     return Math.min(this.cw, 640) / VIEW_W;
   }
+  /** 世界の x → 画面の x（CSS ピクセル）。端の見切れの計測（?debug）で使う。 */
+  screenX(x: number): number {
+    return this.cw / 2 + (x - this.camX) * this.k();
+  }
+  get viewWidth(): number {
+    return this.cw;
+  }
   private anchorY(): number {
     return this.ch * 0.64;
   }
 
   // ---- 落としたとき（演出のきっかけ）
-  onPerfect(x: number, w: number, n: number, combo: number): void {
+  onPerfect(x: number, w: number, n: number, combo: number, intro = false): void {
     this.kick(1);
     this.flash = 1;
     this.happyUntil = this.time + 1.4;
     this.ripples.push({ x, y: -n * P.H, w, age: 0, strength: Math.min(1, 0.55 + combo * 0.15) });
     if (combo >= 3) this.ripples.push({ x, y: -n * P.H, w: w * 0.8, age: -0.12, strength: 0.8 });
-    this.floaters.push({ x, y: -n * P.H - P.H, text: combo >= 2 ? `ぴたっ! ×${combo}` : 'ぴたっ!', age: 0, big: combo >= 2 });
+    // 文字は 2 回続けたときの「×2」から。1 回目は波紋と音で分かる（最初の 1 回だけ「ぴたっ!」で名前を覚えてもらう）
+    if (combo >= 2) this.floaters.push({ x, y: -n * P.H - P.H, text: `×${combo}`, age: 0, big: true });
+    else if (intro) this.floaters.push({ x, y: -n * P.H - P.H, text: 'ぴたっ!', age: 0, big: false });
   }
   onCut(topC: number, topW: number, w: number, x: number, cutL: number, cutR: number, n: number): void {
     this.kick(0.75);
     const y = -n * P.H;
     const left = x - w / 2;
     const right = x + w / 2;
-    if (cutL > 0) this.debris.push({ x: left + cutL / 2, y, w: cutL, vx: -50 - 70 * (cutL / w), vy: -60, rot: 0, vr: -(1.2 + 1.6 * (cutL / w)), age: 0, n });
-    if (cutR > 0) this.debris.push({ x: right - cutR / 2, y, w: cutR, vx: 50 + 70 * (cutR / w), vy: -60, rot: 0, vr: 1.2 + 1.6 * (cutR / w), age: 0, n });
+    if (cutL > 0) this.debris.push({ x: left + cutL / 2, y, w: cutL, vx: -150 - 120 * (cutL / w), vy: -130, rot: 0, vr: -(1.2 + 1.6 * (cutL / w)), age: 0, n });
+    if (cutR > 0) this.debris.push({ x: right - cutR / 2, y, w: cutR, vx: 150 + 120 * (cutR / w), vy: -130, rot: 0, vr: 1.2 + 1.6 * (cutR / w), age: 0, n });
     void topC;
     void topW;
   }
@@ -343,6 +356,8 @@ export class Renderer {
     this.fall = 1;
   }
   reset(): void {
+    this.time = 0;
+    this.lastT = 0;
     this.debris = [];
     this.ripples = [];
     this.floaters = [];
@@ -351,6 +366,7 @@ export class Renderer {
     this.flash = 0;
     this.lastN = -1;
     this.camY = 0;
+    this.camV = 0;
     this.camX = 0;
   }
 
@@ -379,8 +395,12 @@ export class Renderer {
       this.camX = top.c;
     }
     this.lastN = sc.n;
-    const f = 1 - Math.exp(-dt * 5.5);
-    this.camY += (targetY - this.camY) * f;
+    // 臨界減衰のバネ: 動き出しがなめらかで、行きすぎない（指数の近づき方は動き出しが急で、積むたびにカクッと見える）
+    const W = 11;
+    for (let i = 0; i < 2; i++) {
+      this.camV += (W * W * (targetY - this.camY) - 2 * W * this.camV) * (dt / 2);
+      this.camY += this.camV * (dt / 2);
+    }
     this.camX += (top.c - this.camX) * (1 - Math.exp(-dt * 7));
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -452,7 +472,7 @@ export class Renderer {
     for (let i = this.debris.length - 1; i >= 0; i--) {
       const d = this.debris[i]!;
       d.age += dt;
-      d.vy += 2300 * dt;
+      d.vy += 2000 * dt;
       d.x += d.vx * dt;
       d.y += d.vy * dt;
       d.rot += d.vr * dt;
@@ -545,4 +565,73 @@ export function drawHero(canvas: HTMLCanvasElement, timeSec: number): void {
   const my = -4 * P.H * 1.02 - 6 * Math.max(0, Math.sin(timeSec * 3.4)) * 0;
   drawBlock(ctx, mx, my, 170, P.H, 7);
   drawCat(ctx, mx, my - P.H / 2 + 2, 96, 1, Math.sin(timeSec * 1.7) > 0.95 ? 'happy' : 'normal', false);
+}
+
+// ---------------------------------------------------------------- ウォームアップ
+let warmCanvas: HTMLCanvasElement | null = null;
+let warming: { c: HTMLCanvasElement; alive: boolean } | null = null;
+
+/** ゲーム画面の Canvas。ウォームアップ済みのものがあればそれを使う（同じ寸法で作り直すと GPU 側の確保がまた初回になる）。 */
+export function takeStage(): HTMLCanvasElement {
+  if (warming) {
+    // まだ温め中なら中断して新しく作る（温め中のものを画面に出すと途中の絵が見える）
+    warming.alive = false;
+    warming.c.remove();
+    warming = null;
+  }
+  const c = warmCanvas ?? document.createElement('canvas');
+  warmCanvas = null;
+  c.className = 'stage';
+  c.removeAttribute('style');
+  c.setAttribute('aria-label', 'ねこタワー');
+  return c;
+}
+
+/** ゲーム画面を出るとき、Canvas を次のゲームのために返す。 */
+export function releaseStage(c: HTMLCanvasElement): void {
+  warmCanvas = c;
+}
+
+/**
+ * 最初のプレイで出る「初回だけ重い」処理を、ホームにいるうちに済ませる。
+ * 実測（Edge・CPU 4 倍遅）で、最初の切り落としの 0.35 秒後に GPU タスク 100ms、ゲーム開始に 172ms の外れ値が出ていた
+ * （GPU 側の描画パス・半透明や回転の初回準備）。本番と同じ画面いっぱいの Canvas に、効果が出てから消えるまでを
+ * 1 秒ぶん実際に描いておき、ゲーム画面がその Canvas をそのまま使う。
+ * 1 回の描画で済ませると、あとの描画が前の描画を塗りつぶして命令ごと捨てられるので、フレームごとに分けて描く。
+ */
+export function warmUp(): void {
+  try {
+    const c = document.createElement('canvas');
+    c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;opacity:0.01;pointer-events:none;z-index:-1';
+    document.body.appendChild(c);
+    const me = { c, alive: true };
+    warming = me;
+    const r = new Renderer(c);
+    const tower: Top[] = [
+      { c: 0, w: P.W0 },
+      { c: 10, w: 260 },
+    ];
+    const sc: Scene = { tower, n: 1, moving: { x: 40, w: 260 }, over: false, catSeed: 0 };
+    let i = 0;
+    const step = (): void => {
+      if (!me.alive) return;
+      if (i === 0) {
+        r.onPerfect(10, 260, 1, 3);
+        r.onCut(0, 300, 260, 40, 20, 0, 1);
+        r.onMiss(40, 260, 1, 1, 1);
+      }
+      r.draw({ ...sc, over: i >= 60 }, i * 16.7);
+      if (++i < 66) requestAnimationFrame(step);
+      else {
+        r.reset();
+        c.remove();
+        c.style.cssText = '';
+        warmCanvas = c;
+        warming = null;
+      }
+    };
+    requestAnimationFrame(step);
+  } catch {
+    /* 見た目だけの最適化なので失敗しても無視 */
+  }
 }

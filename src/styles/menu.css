@@ -3,7 +3,7 @@
   text-align: center;
 }
 .home-title {
-  margin: 4px 0 0;
+  margin: 4px 0 26px;
   font-size: 2rem;
   letter-spacing: 0.05em;
 }
@@ -14,15 +14,12 @@
   aspect-ratio: 1;
   filter: drop-shadow(0 4px 10px rgb(115 80 86 / 0.14));
 }
-.home-sub {
-  margin: 6px 0 22px;
-}
 @media (max-height: 600px) {
   .home-hero {
     width: min(46vw, 150px);
   }
-  .home-sub {
-    margin-bottom: 12px;
+  .home-title {
+    margin-bottom: 14px;
   }
   .home-progress {
     margin-top: 12px;

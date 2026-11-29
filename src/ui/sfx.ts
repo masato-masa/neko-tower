@@ -1,4 +1,5 @@
 // 効果音は WebAudio で合成する（音声ファイルを持たない）。URL に ?mute を付けると鳴らさない。
+import { HARMONIC_MAX_HZ, noteHz } from '../core/scale.ts';
 import { settings } from './storage.ts';
 
 let ctx: AudioContext | null = null;
@@ -34,10 +35,24 @@ function audio(): AudioContext | null {
   }
 }
 
-/** 最初のタップで AudioContext を起こす（iOS は操作の中でないと鳴らない）。 */
-export const unlock = (): void => void audio();
+/** 最初のタップで AudioContext を起こす（iOS は操作の中でないと鳴らない）。ノイズ素材もここで用意しておく。 */
+export const unlock = (): void => {
+  try {
+    const c = audio();
+    if (c) noiseBuf(c);
+  } catch {
+    /* 無視 */
+  }
+};
 
 function tone(freq: number, dur: number, type: OscillatorType, vol: number, at = 0, slideTo?: number, lp = 0): void {
+  try {
+    toneRaw(freq, dur, type, vol, at, slideTo, lp);
+  } catch {
+    /* 音が失敗してもゲームは止めない */
+  }
+}
+function toneRaw(freq: number, dur: number, type: OscillatorType, vol: number, at: number, slideTo: number | undefined, lp: number): void {
   const c = audio();
   if (!c || !master) return;
   const t0 = c.currentTime + at;
@@ -60,23 +75,43 @@ function tone(freq: number, dur: number, type: OscillatorType, vol: number, at =
   o.stop(t0 + dur + 0.03);
 }
 
+// 切り落としの「ぱきっ」の素材。毎回作らず 1 つを使い回す（0.1 秒・だんだん小さくなる）。
+let noiseBuffer: AudioBuffer | null = null;
+function noiseBuf(c: AudioContext): AudioBuffer {
+  if (noiseBuffer) return noiseBuffer;
+  const len = Math.floor(c.sampleRate * 0.1);
+  noiseBuffer = c.createBuffer(1, len, c.sampleRate);
+  const d = noiseBuffer.getChannelData(0);
+  let a = 12345; // 音の素材なので決定的な乱数でよい
+  for (let i = 0; i < len; i++) {
+    a = (Math.imul(a, 1664525) + 1013904223) >>> 0;
+    d[i] = ((a / 2147483648) - 1) * (1 - i / len);
+  }
+  return noiseBuffer;
+}
+
 /** ごく短いノイズ（切り落としの「ぱきっ」）。 */
 function noise(dur: number, vol: number, hp: number): void {
+  try {
+    noiseRaw(dur, vol, hp);
+  } catch {
+    /* 音が失敗してもゲームは止めない */
+  }
+}
+function noiseRaw(dur: number, vol: number, hp: number): void {
   const c = audio();
   if (!c || !master) return;
-  const len = Math.max(1, Math.floor(c.sampleRate * dur));
-  const buf = c.createBuffer(1, len, c.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
   const s = c.createBufferSource();
-  s.buffer = buf;
+  s.buffer = noiseBuf(c);
   const f = c.createBiquadFilter();
   f.type = 'highpass';
   f.frequency.value = hp;
   const g = c.createGain();
-  g.gain.value = vol;
+  g.gain.setValueAtTime(vol, c.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
   s.connect(f).connect(g).connect(master);
-  s.start();
+  s.start(0);
+  s.stop(c.currentTime + dur);
 }
 
 const buzz = (ms: number | number[]): void => {
@@ -86,10 +121,6 @@ const buzz = (ms: number | number[]): void => {
     /* 無視 */
   }
 };
-
-// ぴたっの連続で音階を上る（ドレミソラ…を 2 オクターブ）。
-const STEP = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
-export const noteHz = (k: number): number => 392 * Math.pow(2, STEP[Math.min(k, STEP.length - 1)]! / 12);
 
 export const sfx = {
   /** 落とした（ずれあり）。 */
@@ -104,13 +135,15 @@ export const sfx = {
   /** ぴたっ。combo = 連続回数（1 から）。 */
   perfect(combo: number): void {
     tone(150, 0.1, 'sine', 0.13, 0, 80, 600);
-    tone(noteHz(combo - 1), 0.34, 'triangle', 0.13, 0.01, 0, 3600);
-    tone(noteHz(combo - 1) * 2, 0.22, 'sine', 0.04, 0.012);
+    const f = noteHz(combo);
+    tone(f, 0.34, 'triangle', 0.13, 0.01, 0, 3600);
+    if (f < HARMONIC_MAX_HZ) tone(f * 2, 0.22, 'sine', 0.04, 0.012);
     buzz(combo > 2 ? [10, 30, 14] : 12);
   },
   /** はずれて終わり。 */
   over(): void {
-    [0, -3, -7, -12].forEach((s, i) => tone(392 * Math.pow(2, s / 12), 0.3, 'triangle', 0.09, i * 0.11, 0, 2400));
+    // 短く下る 3 音（全体で 0.4 秒ほど）。すぐ次へ行けるように余韻は引かない
+    [0, -4, -9].forEach((s, i) => tone(392 * Math.pow(2, s / 12), 0.2, 'triangle', 0.09, i * 0.08, 0, 2400));
     buzz([30, 40, 60]);
   },
   tap(): void {

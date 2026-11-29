@@ -4,8 +4,9 @@
 //   3. ぴたっ判定の境界値。
 //   4. 幅の保存則（切り落とし）。
 //   5. 難度曲線のシミュレーション（理想・人間風 ±30ms / ±60ms）。
-import { Clock, DT, Game, P, TICK_HZ, judge, motion, replay } from '../src/core/stack.ts';
+import { Clock, DT, Game, P, TICK_HZ, judge, motion, replay, tolFor } from '../src/core/stack.ts';
 import { hashSeed, mulberry32 } from '../src/core/rng.ts';
+import { HARMONIC_MAX_HZ, noteHz } from '../src/core/scale.ts';
 import { play, quantile } from './players.ts';
 
 let fails = 0;
@@ -117,6 +118,14 @@ head('3. ぴたっ判定の境界値（TOL = ' + P.TOL + '）');
     console.log(`  ${label.padEnd(30)} → ${j.kind}`);
     ok(j.kind === want, `${label}: 期待 ${want} 実際 ${j.kind}`);
   }
+  // 序盤のぴたっ判定の幅: 広めから TOL へ単調に狭まり、TOL_N 段で TOL に落ち着く
+  let mono2 = true;
+  for (let n = 1; n <= 60; n++) if (tolFor(n) > tolFor(n - 1) + 1e-12) mono2 = false;
+  console.log(`  判定の幅 n=0,3,5,8,10: ${[0, 3, 5, 8, 10].map((n) => tolFor(n).toFixed(1)).join(' / ')}（TOL0 ${P.TOL0} → TOL ${P.TOL}）`);
+  ok(mono2 && tolFor(0) === P.TOL0 && tolFor(P.TOL_N) === P.TOL && tolFor(999) === P.TOL, '判定の幅が単調に TOL へ落ち着かない');
+  const je = judge(top, P.TOL0, 200, 3, tolFor(0));
+  const je2 = judge(top, P.TOL0 + 0.001, 200, 3, tolFor(0));
+  ok(je.kind === 'perfect' && je2.kind === 'cut', '序盤の判定の境界が TOL0 でない');
   // 台の中心 c が 0 でなくても同じ（相対）
   const j2 = judge({ c: 123.5, w: 80 }, 123.5 + P.TOL, 80, 3);
   ok(j2.kind === 'perfect' && j2.c === 123.5, '中心が 0 以外で判定が崩れた');
@@ -128,7 +137,7 @@ head('3. ぴたっ判定の境界値（TOL = ' + P.TOL + '）');
   // 理想プレイヤーの量子化誤差が TOL より十分小さい（ティックの粗さで理想が外れない）
   const half = (P.V_MAX * (1 + P.MUL) * DT) / 2;
   console.log(`  量子化の誤差（最高速・半ティック）= ${half.toFixed(2)} < TOL ${P.TOL}`);
-  ok(half < P.TOL, '最高速で 1 ティックの粗さが TOL を超える');
+  ok(half < Math.min(P.TOL, P.TOL0), '最高速で 1 ティックの粗さが TOL を超える');
 }
 
 // ---------------------------------------------------------------- 4. 幅の保存則
@@ -199,7 +208,9 @@ head('5. 難度曲線のシミュレーション');
   const profiles: [string, number, number, number][] = [
     ['理想（ぴったり）', 0, 120, 300],
     ['人間風 ±30ms', 30, 800, 400],
+    ['人間風 ±45ms', 45, 800, 400],
     ['人間風 ±60ms', 60, 800, 400],
+    ['人間風 ±90ms', 90, 800, 400],
   ];
   console.log('\n  | プレイヤー | 試行 | 中央値 | 10% | 90% | 最小 | 最大 | ぴたっ率 |');
   console.log('  |---|---|---|---|---|---|---|---|');
@@ -218,11 +229,39 @@ head('5. 難度曲線のシミュレーション');
   }
   const ideal = res['理想（ぴったり）']!;
   const h30 = res['人間風 ±30ms']!;
+  const h45 = res['人間風 ±45ms']!;
   const h60 = res['人間風 ±60ms']!;
+  const h90 = res['人間風 ±90ms']!;
   ok(Math.min(...ideal) > 100, '理想プレイヤーが 100 段に届かない');
-  ok(quantile(h30, 0.5) >= 15 && quantile(h30, 0.5) <= 25, `人間風 ±30ms の中央値 ${quantile(h30, 0.5)} が 15〜25 の外`);
-  ok(quantile(h60, 0.5) < quantile(h30, 0.5), '±60ms が ±30ms より楽');
+  // 一般の人（±60〜90ms）は最初の数回で 8〜15 段、練習（±45ms）で 20〜30 段、上手い人（±30ms）で 30 段台
+  ok(quantile(h90, 0.5) >= 8 && quantile(h90, 0.5) <= 15, `±90ms の中央値 ${quantile(h90, 0.5)} が 8〜15 の外`);
+  ok(quantile(h60, 0.5) >= 8 && quantile(h60, 0.5) <= 20, `±60ms の中央値 ${quantile(h60, 0.5)} が 8〜20 の外`);
+  ok(quantile(h45, 0.5) >= 20 && quantile(h45, 0.5) <= 30, `±45ms の中央値 ${quantile(h45, 0.5)} が 20〜30 の外`);
+  ok(quantile(h30, 0.5) >= 25 && quantile(h30, 0.5) <= 40, `±30ms の中央値 ${quantile(h30, 0.5)} が 25〜40 の外`);
+  ok(quantile(h90, 0.5) < quantile(h60, 0.5) && quantile(h60, 0.5) < quantile(h45, 0.5) && quantile(h45, 0.5) < quantile(h30, 0.5), '段数がばらつきの小ささと並ばない');
+  ok(quantile(h90, 0.1) >= 5, '±90ms の下位 10% が 5 段未満（序盤が厳しすぎる）');
   ok(quantile(h30, 0.9) > quantile(h30, 0.5) && quantile(h30, 0.1) >= 5, '分布の形がおかしい');
+}
+
+// ---------------------------------------------------------------- 6. 音階
+head('6. ぴたっの音階（連続 1〜24 回の周波数 Hz）');
+{
+  const seq = Array.from({ length: 24 }, (_, i) => noteHz(i + 1));
+  console.log('  ' + seq.map((f) => Math.round(f)).join(' '));
+  const maxF = Math.max(...seq);
+  const minF = Math.min(...seq);
+  const highest = Math.max(...seq.map((f) => (f < HARMONIC_MAX_HZ ? f * 2 : f)));
+  console.log(`  最低 ${minF.toFixed(0)}Hz / 最高 ${maxF.toFixed(0)}Hz / 倍音を含む最高 ${highest.toFixed(0)}Hz`);
+  ok(maxF <= 1200, `最高音 ${maxF.toFixed(0)}Hz が 1200Hz を超える`);
+  ok(highest <= 1800, `倍音込みで ${highest.toFixed(0)}Hz（2〜4kHz の耳に痛い帯に近い）`);
+  ok(minF >= 250, '低すぎる');
+  // 2 オクターブ上り切ったあとは、張りつかず折り返して上り直す
+  ok(seq[10]! > seq[9]! * 0.99 && seq[11]! < seq[10]! && seq[12]! > seq[11]!, '折り返しがおかしい');
+  ok(new Set(seq.slice(11).map((f) => Math.round(f))).size >= 4, '折り返しのあと音が単調');
+  // 1 音ずつ上る（隣の音との差が大きすぎない = 最大でも短 3 度）
+  let jump = 0;
+  for (let i = 1; i < 11; i++) jump = Math.max(jump, Math.log2(seq[i]! / seq[i - 1]!) * 12);
+  ok(jump <= 3.01, `上りの跳びが大きい ${jump.toFixed(1)} 半音`);
 }
 
 console.log(fails === 0 ? '\n✔ audit OK' : `\n✘ audit 失敗 ${fails} 件`);

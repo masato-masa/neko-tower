@@ -21,7 +21,6 @@ export function renderHome(root: HTMLElement, deps: Deps): () => void {
         <div class="home">
           <canvas class="home-hero" aria-hidden="true"></canvas>
           <h1 class="home-title">ねこタワー</h1>
-          <p class="home-sub">タップで おとして、つみあげよう</p>
           <div class="home-buttons">
             <button class="home-btn primary play-btn" type="button">あそぶ</button>
             <button class="home-btn daily-btn" type="button">きょうのタワー${todayBest > 0 ? `<span class="home-btn-sub">きょうのベスト ${todayBest} だん</span>` : ''}</button>

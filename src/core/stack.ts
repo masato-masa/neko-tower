@@ -13,10 +13,12 @@ export const P = {
   W0: 300, // 最初の台の幅（これ以上には戻らない）
   H: 40, // 台の厚み（見た目のみ）
   A: 250, // 台が往復する半幅（下の段の中心から ±A）
-  TOL: 6, // ぴたっ判定: |ずれ| <= TOL
-  V_MIN: 500, // 1 段目の速さ（長さ/秒）
+  TOL: 6, // ぴたっ判定: |ずれ| <= TOL（RAMP_N 段以降の値）
+  TOL0: 12, // 1 段目のぴたっ判定の幅（序盤だけ広め。段数でなめらかに TOL へ）
+  TOL_N: 10, // TOL0 → TOL に落ち着く段数
+  V_MIN: 340, // 1 段目の速さ（長さ/秒）
   V_MAX: 900, // 頭打ちの速さ
-  RAMP_N: 40, // この段数でなめらかに頭打ち
+  RAMP_N: 50, // この段数でなめらかに頭打ち
   MUL: 0.07, // 段ごとの速さのばらつき（±）
   GROW: 3, // ぴたっで戻る幅（1 回目）
   GROW_STEP: 1, // 連続するたびに増える幅
@@ -39,9 +41,9 @@ export type Judge =
  * ぴたっ: |x - top.c| <= TOL。中心を下の段に合わせ、幅が grow だけ戻る（W0 まで）。
  * それ以外: 重なった部分だけ残る。切り落とし幅の合計 = w - 残った幅（保存則）。
  */
-export function judge(top: Top, x: number, w: number, grow: number): Judge {
+export function judge(top: Top, x: number, w: number, grow: number, tol = P.TOL): Judge {
   const d = x - top.c;
-  if (Math.abs(d) <= P.TOL) return { kind: 'perfect', c: top.c, w: Math.min(P.W0, w + grow), d };
+  if (Math.abs(d) <= tol) return { kind: 'perfect', c: top.c, w: Math.min(P.W0, w + grow), d };
   const lo = Math.max(x - w / 2, top.c - top.w / 2);
   const hi = Math.min(x + w / 2, top.c + top.w / 2);
   const ow = hi - lo;
@@ -54,6 +56,9 @@ export function judge(top: Top, x: number, w: number, grow: number): Judge {
 export const growFor = (combo: number): number => Math.min(P.GROW_MAX, P.GROW + P.GROW_STEP * (combo - 1));
 
 const smooth = (t: number): number => t * t * (3 - 2 * t);
+
+/** n 段目（0 起点）を落とすときのぴたっ判定の幅。序盤は広く、TOL_N 段でなめらかに TOL へ。 */
+export const tolFor = (n: number): number => P.TOL + (P.TOL0 - P.TOL) * (1 - smooth(Math.min(1, n / P.TOL_N)));
 
 /** n 段目（0 起点: 1 枚目に載せる台が 0）の動き。seed と n だけで決まる。 */
 export function motion(seed: number, n: number): { v: number; side: 1 | -1 } {
@@ -121,7 +126,7 @@ export class Game {
     const x = this.x();
     const w = this.curW;
     const topBefore = this.top;
-    const j = judge(topBefore, x, w, growFor(this.combo + 1));
+    const j = judge(topBefore, x, w, growFor(this.combo + 1), tolFor(this.n));
     if (j.kind === 'miss') {
       this.over = true;
       this.combo = 0;
@@ -180,6 +185,11 @@ export class Clock {
 
   constructor(g: Game) {
     this.g = g;
+  }
+
+  /** 直前に追いついた時刻から、次のティック境界までの残り ms と、そこから数えて tick 番目までの ms（自動プレイ・デバッグ用）。 */
+  msAt(tick: number): number {
+    return this.last + ((tick - this.g.tick) * DT - this.acc) * 1000;
   }
 
   start(nowMs: number): void {

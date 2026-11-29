@@ -112,12 +112,6 @@
   align-items: stretch;
   gap: 6px;
 }
-.message-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 800;
-  color: var(--title);
-}
 .result-num {
   margin: 0;
   color: var(--accent);
@@ -133,28 +127,62 @@
   font-size: 20px;
   font-weight: 700;
 }
-.result-new {
+.result-best {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.result-best.new {
+  font-size: 18px;
   font-weight: 800;
   color: #e0663f;
   animation: score-pop 500ms cubic-bezier(0.34, 1.7, 0.5, 1);
-}
-.result-best,
-.result-stat {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--muted);
-}
-.result-seed {
-  margin: 4px 0 0;
-  font-size: 11px;
-  color: var(--muted);
-  opacity: 0.8;
 }
 .message-buttons {
   display: grid;
   gap: 8px;
   margin-top: 10px;
+}
+
+/* 結果・一時停止の幕。背面の Canvas は動き続けるので、ぼかし（backdrop-filter）は毎フレームの GPU 負荷になる。
+   実測でひらいた瞬間に GPU タスク 197ms が出たので、ぼかさず少し濃い色で覆う。 */
+.app-game .overlay,
+.pause {
+  backdrop-filter: none;
+}
+.app-game .overlay {
+  background: rgb(246 245 239 / 0.8);
+}
+.pause {
+  background: rgb(246 245 239 / 0.82);
+}
+
+/* 結果の幕は最初から組んでおく（見えないだけ）。おしまいの瞬間に初めて文字を組むと、
+   フォントの初回準備でレイアウトが 80ms（CPU 4 倍遅）かかって画面が固まるため。 */
+.result[hidden] {
+  display: grid !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 結果: 親指の届く下側に置く。いちばん押したい「もういちど」を画面の下 1/4 に。 */
+.app-game .result {
+  place-items: end center;
+  padding-bottom: calc(28px + env(safe-area-inset-bottom));
+}
+.app-game .result .sheet {
+  animation: result-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+@keyframes result-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+.game-screen.is-over .score {
+  opacity: 0;
+}
+.message-buttons .sheet-btn.quiet {
+  min-height: 40px;
 }

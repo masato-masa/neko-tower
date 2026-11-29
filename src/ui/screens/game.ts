@@ -1,13 +1,18 @@
 import { Clock, DT, Game, idealTick, type DropInfo } from '../../core/stack.ts';
 import { hashSeed } from '../../core/rng.ts';
 import { iconBack, iconGear, iconHelp } from '../icons.ts';
-import { Renderer, catCount } from '../render.ts';
+import { Renderer, catCount, releaseStage, takeStage } from '../render.ts';
 import { openHelpSheet, openSettingsSheet } from '../sheets.ts';
 import { sfx, unlock } from '../sfx.ts';
 import { randomSeed, today } from '../router.ts';
 import type { Deps } from '../types.ts';
 
 type State = 'ready' | 'play' | 'paused' | 'over';
+
+/** 「もういちど」から入ったときは、タップを待たずに少し間をおいて始める（すぐ再開できるように）。 */
+let quickStart = false;
+/** 最初の「ぴたっ!」の文字は、そのセッションで 1 回だけ（あとは波紋と音で分かる）。 */
+let seenPerfect = false;
 
 export function renderGame(root: HTMLElement, mode: { daily: true } | { daily: false; seed: string }, deps: Deps): () => void {
   const date = today();
@@ -19,8 +24,7 @@ export function renderGame(root: HTMLElement, mode: { daily: true } | { daily: f
 
   root.innerHTML = `
     <div class="app app-game game-screen">
-      <canvas class="stage" aria-label="ねこタワー"></canvas>
-      <header class="header">
+            <header class="header">
         <div class="header-row">
           <div class="header-left"><button class="icon-btn back-btn" type="button" aria-label="もどる">${iconBack()}</button></div>
           <h1 class="title">${daily ? 'きょうのタワー' : 'ねこタワー'}</h1>
@@ -36,22 +40,19 @@ export function renderGame(root: HTMLElement, mode: { daily: true } | { daily: f
       <div class="pause" hidden><p>いちじ ていし</p><p class="pause-sub">タップで つづける</p></div>
       <div class="overlay result" hidden>
         <div class="sheet message-card">
-          <p class="message-title">おしまい</p>
           <p class="result-num"><span class="result-n">0</span><span class="result-unit">だん</span></p>
-          <p class="result-new" hidden>しんきろく!</p>
           <p class="result-best"></p>
-          <p class="result-stat"></p>
           <div class="message-buttons">
             <button class="sheet-btn again-btn" type="button">もういちど</button>
             <button class="sheet-btn quiet home-btn2" type="button">ホームへ</button>
           </div>
-          <p class="result-seed"></p>
         </div>
       </div>
     </div>`;
   const screen = root.querySelector<HTMLElement>('.game-screen')!;
   const q = <T extends HTMLElement>(s: string): T => root.querySelector<T>(s)!;
-  const canvas = q<HTMLCanvasElement>('.stage');
+  const canvas = takeStage();
+  screen.prepend(canvas);
   const scoreEl = q('.score');
   const hintEl = q('.hint');
   const pauseEl = q('.pause');
@@ -84,6 +85,7 @@ export function renderGame(root: HTMLElement, mode: { daily: true } | { daily: f
   const debug = params.has('debug');
   const autoSigma = params.has('auto') ? Number(params.get('auto')) : -1;
   const frames: number[] = [];
+  const log: [number, string][] = [];
   let autoPress = -1;
   const planAuto = (): void => {
     const k = idealTick(game.v, game.side);
@@ -91,14 +93,16 @@ export function renderGame(root: HTMLElement, mode: { daily: true } | { daily: f
     autoPress = Math.max(0, k + jitter);
   };
   if (debug) {
-    (window as unknown as Record<string, unknown>).__nt = { game, clock, frames, get state() { return state; } };
+    (window as unknown as Record<string, unknown>).__nt = { game, clock, frames, log, renderer, get state() { return state; } };
   }
 
   // ---- 落とした
   const onDrop = (info: DropInfo): void => {
     const j = info.j;
+    if (debug) log.push([performance.now(), `${j.kind}#${game.n}`]);
     if (j.kind === 'perfect') {
-      renderer.onPerfect(game.top.c, game.top.w, game.n, info.combo);
+      renderer.onPerfect(game.top.c, game.top.w, game.n, info.combo, !seenPerfect);
+      seenPerfect = true;
       sfx.perfect(info.combo);
     } else if (j.kind === 'cut') {
       renderer.onCut(info.topBefore.c, info.topBefore.w, info.w, info.x, j.cutL, j.cutR, game.n);
@@ -120,13 +124,14 @@ export function renderGame(root: HTMLElement, mode: { daily: true } | { daily: f
     const isNew = deps.store.record(n, daily ? date : null);
     const best = daily ? deps.store.today(date) : deps.store.best;
     q('.result-n').textContent = String(n);
-    q('.result-new').hidden = !isNew;
-    q('.result-best').textContent = `${daily ? 'きょうのベスト' : 'ベスト'} ${best} だん`;
-    q('.result-stat').textContent = `ぴたっ ${game.perfects} かい ・ さいだい れんぞく ${game.maxCombo}`;
-    q('.result-seed').textContent = daily ? date : `シード ${seedStr}`;
+    // 新記録なら「しんきろく!」だけ、そうでなければベストだけ（同じ数字を二重に見せない）
+    const bestEl = q('.result-best');
+    bestEl.textContent = isNew ? 'しんきろく!' : `${daily ? 'きょうの' : ''}ベスト ${best} だん`;
+    bestEl.classList.toggle('new', isNew);
+    screen.classList.add('is-over'); // 背面の大きな数字は消す（カードに同じ数字が出るため）
     later(() => {
       resultEl.hidden = false;
-    }, 750);
+    }, 500);
   };
 
   // ---- 入力
@@ -145,6 +150,7 @@ export function renderGame(root: HTMLElement, mode: { daily: true } | { daily: f
       unlock();
       sfx.tap();
       state = 'play';
+      if (debug) log.push([performance.now(), 'start']);
       hintEl.hidden = true;
       clock.start(t);
       if (debug && autoSigma >= 0) planAuto();
@@ -191,8 +197,10 @@ export function renderGame(root: HTMLElement, mode: { daily: true } | { daily: f
     } else if (t.closest('.settings-btn')) {
       pause();
       openSettingsSheet();
-    } else if (t.closest('.again-btn')) deps.go(daily ? { screen: 'daily' } : { screen: 'play', seed: randomSeed() });
-    else if (t.closest('.home-btn2')) deps.go({ screen: 'home' });
+    } else if (t.closest('.again-btn')) {
+      quickStart = true;
+      deps.go(daily ? { screen: 'daily' } : { screen: 'play', seed: randomSeed() });
+    } else if (t.closest('.home-btn2')) deps.go({ screen: 'home' });
   };
   root.addEventListener('click', onClick);
 
@@ -205,12 +213,20 @@ export function renderGame(root: HTMLElement, mode: { daily: true } | { daily: f
       if (frames.length > 3000) frames.shift();
     }
     lastFrame = now;
+    if (debug) {
+      const w = window as unknown as { __ft?: [number, number][] };
+      (w.__ft ??= []).push([now, frames.length ? frames[frames.length - 1]! : 0]);
+    }
     if (state === 'play') {
-      clock.advance(now);
-      if (debug && autoSigma >= 0 && autoPress >= 0 && game.tick - game.spawn >= autoPress) {
-        autoPress = -1;
-        press(now);
+      if (debug && autoSigma >= 0 && autoPress >= 0) {
+        // 狙いのティックの時刻ちょうどに押す（フレームの粗さで外れないように）
+        const at = clock.msAt(game.spawn + autoPress);
+        if (at <= now) {
+          autoPress = -1;
+          press(at);
+        }
       }
+      clock.advance(now);
     } else if (debug && autoSigma >= 0 && state === 'ready') press(now);
     const sc = {
       tower: game.tower,
@@ -222,6 +238,11 @@ export function renderGame(root: HTMLElement, mode: { daily: true } | { daily: f
     renderer.draw(sc, now);
   };
   raf = requestAnimationFrame(loop);
+  if (quickStart) {
+    quickStart = false;
+    hintEl.hidden = true;
+    later(() => press(performance.now()), 450);
+  }
 
   return () => {
     disposed = true;
@@ -231,6 +252,7 @@ export function renderGame(root: HTMLElement, mode: { daily: true } | { daily: f
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('visibilitychange', onVis);
     window.removeEventListener('resize', onResize);
+    releaseStage(canvas);
     void DT;
   };
 }
